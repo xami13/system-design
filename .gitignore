@@ -1,0 +1,28 @@
+# Lab source images remain local; theory sources are public.
+/.LAB/src/
+
+# Lab images, including nested folders.
+# Character classes also match uppercase and mixed-case extensions.
+/.LAB/**/*.[pP][nN][gG]
+/.LAB/**/*.[jJ][pP][gG]
+/.LAB/**/*.[jJ][pP][eE][gG]
+/.LAB/**/*.[gG][iI][fF]
+/.LAB/**/*.[wW][eE][bB][pP]
+/.LAB/**/*.[sS][vV][gG]
+/.LAB/**/*.[bB][mM][pP]
+/.LAB/**/*.[tT][iI][fF]
+/.LAB/**/*.[tT][iI][fF][fF]
+/.LAB/**/*.[aA][vV][iI][fF]
+/.LAB/**/*.[hH][eE][iI][cC]
+/.LAB/**/*.[hH][eE][iI][fF]
+/.LAB/**/*.[iI][cC][oO]
+
+# Inspection artifacts in any lab task, present or future.
+/.LAB/**/_inspection/
+
+# Root paths excluded by request.
+/src
+/AGENTS.md
+/AGENTS_CMD.md
+/instructions.md
+/PROJECT_MEMORY.md

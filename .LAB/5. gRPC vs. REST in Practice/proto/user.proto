@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package user;
+
+service UserService {
+  rpc GetUser (UserRequest) returns (UserResponse);
+}
+
+message UserRequest {
+  string user_id = 1;
+}
+
+message UserResponse {
+  string user_id = 1;
+  string name = 2;
+  string email = 3;
+  string created_at = 4;
+  Preferences preferences = 5;
+  repeated string tags = 6;
+}
+
+message Preferences {
+  string theme = 1;
+  string language = 2;
+  bool email_opt_in = 3;
+  int32 page_size = 4;
+}

@@ -1,0 +1,21 @@
+{
+  "name": "grpc-vs-rest-lab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Compare the same GetUser operation over REST and gRPC",
+  "scripts": {
+    "rest": "node rest-server.js",
+    "grpc": "node grpc-server.js",
+    "size": "node measure-size.js",
+    "test": "node --test verify.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.14.0",
+    "@grpc/proto-loader": "^0.8.0",
+    "express": "^4.21.0",
+    "protobufjs": "^7.5.0"
+  }
+}

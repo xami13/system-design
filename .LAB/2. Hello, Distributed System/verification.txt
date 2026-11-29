@@ -1,0 +1,60 @@
+Executed 2026-10-08T19:08:19.603Z with v24.19.0 on win32
+
+Baseline: PASS; client exit=0, signal=null
+[server pid=26460] listening on 127.0.0.1:56258, ack delay=0ms
+[server pid=26460] client connected
+[server pid=26460] received "hello-1"
+[server pid=26460] received "hello-2"
+[server pid=26460] received "hello-3"
+[server pid=26460] idle for 5000ms, dropping the line
+[server pid=26460] client hung up
+[client pid=28936] connected to 127.0.0.1:56258
+[client pid=28936] heard greet from server pid=26460
+[client pid=28936] -> saying "hello-1"
+[client pid=28936] heard ack for "hello-1", RTT=1.07ms
+[client pid=28936] -> saying "hello-2"
+[client pid=28936] heard ack for "hello-2", RTT=0.8ms
+[client pid=28936] -> saying "hello-3"
+[client pid=28936] heard ack for "hello-3", RTT=1ms
+[client pid=28936] idle 5000ms, ending
+[client pid=28936] peer ended the TCP stream
+[client pid=28936] line closed. RTT samples: [1.07, 0.8, 1] ms; unacknowledged=0
+
+
+Added processing delay: PASS; client exit=0, signal=null
+[server pid=24428] listening on 127.0.0.1:56260, ack delay=200ms
+[server pid=24428] client connected
+[server pid=24428] received "hello-1"
+[server pid=24428] received "hello-2"
+[server pid=24428] received "hello-3"
+[server pid=24428] idle for 5000ms, dropping the line
+[server pid=24428] client hung up
+[client pid=22076] connected to 127.0.0.1:56260
+[client pid=22076] heard greet from server pid=24428
+[client pid=22076] -> saying "hello-1"
+[client pid=22076] heard ack for "hello-1", RTT=202.71ms
+[client pid=22076] -> saying "hello-2"
+[client pid=22076] heard ack for "hello-2", RTT=202.5ms
+[client pid=22076] -> saying "hello-3"
+[client pid=22076] heard ack for "hello-3", RTT=202.28ms
+[client pid=22076] idle 5000ms, ending
+[client pid=22076] peer ended the TCP stream
+[client pid=22076] line closed. RTT samples: [202.71, 202.5, 202.28] ms; unacknowledged=0
+
+Killed owned server PID 8624; client PID 9840 was still running.
+
+Partial failure: PASS; client exit=1, signal=null
+[server pid=8624] listening on 127.0.0.1:56265, ack delay=200ms
+[server pid=8624] client connected
+[server pid=8624] received "hello-1"
+[client pid=9840] connected to 127.0.0.1:56265
+[client pid=9840] heard greet from server pid=8624
+[client pid=9840] -> saying "hello-1"
+[client pid=9840] heard ack for "hello-1", RTT=205.26ms
+[client pid=9840] socket error: ECONNRESET
+[client pid=9840] line closed. RTT samples: [205.26] ms; unacknowledged=0
+
+
+Unavailable server: PASS
+[client pid=12056] socket error: ECONNREFUSED
+[client pid=12056] line closed. RTT samples: [] ms; unacknowledged=0

@@ -1,0 +1,5 @@
+# Source lab pins redis==5.0.1 and matplotlib==3.8.2 (Python 3.9-3.12).
+# Using minimum versions here also supports Python 3.13/3.14 where
+# matplotlib 3.8.2 has no prebuilt wheels.
+redis>=5.0.1,<6.0.0
+matplotlib>=3.8.2,<4.0.0

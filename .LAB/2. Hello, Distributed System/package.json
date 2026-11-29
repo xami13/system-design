@@ -1,0 +1,8 @@
+{
+  "name": "hello-distributed-system-lab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Two independent Node.js processes communicating over TCP",
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node verify.js", "chaos": "node verify.js --chaos" }
+}
