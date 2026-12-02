@@ -48,11 +48,15 @@ This lab builds a 3-node Node.js HTTP service behind **Toxiproxy**, injects all 
 
 Every technical term used in this lab, defined plainly before you need it:
 
-- **Distributed system:** Multiple independent processes (often on separate machines or containers) communicating over a network to act as one service.
+- **Client and Server:** The **client** (`client.js`) is the program that sends a question (`GET /ping` — *"Are you alive?"*). The **server** (`server.js`, run three times as `node-1`, `node-2`, and `node-3`) is the program that answers (`200 OK`).
+- **Distributed system:** Multiple independent server processes communicating over a network to act as one service.
 - **Partial failure:** One part of the system breaks while other parts stay healthy — here, `node-1` dies while `node-2` and `node-3` keep returning `200 OK`.
+- **Port:** Think of each container (`node-1`, `toxiproxy`) as an **office building** and a port number (`3000`, `30001`, `8474`) as a **room number** where a specific program listens. *(Analogy limit: unlike a physical doorway that lets one person through at a time, one TCP port handles many simultaneous connections because the OS tracks each caller's IP and return port separately.)*
+- **Data plane vs. Control plane:** In this lab, ports `30001..30003` form the **data plane** (carrying normal app traffic inside `labnet`), while port `8474` is the **control plane** (carrying admin fault-injection commands from your host). Keeping them separate prevents normal users from ever reaching admin controls.
+- **Baseline:** A healthy measurement run (`20/20 ok`, ~5–7 ms RTT) recorded *before* injecting any faults — and restored between experiments — so you have a benchmark proving your injected fault (not a pre-existing misconfiguration) caused the observed errors.
 - **TCP (Transmission Control Protocol):** The reliable byte-stream transport layer underneath HTTP. Before sending an HTTP request, a client opens a TCP connection with a handshake starting with a `SYN` (synchronize) packet.
 - **HTTP (Hypertext Transfer Protocol):** The request/response protocol used here (`GET /ping` -> `200 OK` with JSON).
-- **Proxy (TCP proxy):** A middleman server that accepts a client's TCP connection on one port and forwards every byte to an **upstream** (real backend) server.
+- **Proxy (TCP proxy):** A middleman server — like a **test mailroom** — that accepts a client's TCP connection on one port and forwards every byte to an **upstream** (real backend) server. Injecting faults in the proxy keeps `server.js` clean and production-like, lets you toggle failures live without rebuilding servers, and models real network-level drops that server-side sleeps cannot reproduce.
 - **Toxiproxy:** An open-source TCP proxy built by Shopify specifically for fault-injection testing. You point your client at Toxiproxy, then send HTTP requests to Toxiproxy's **Admin API** (port `8474`) to add or remove faults live — without touching or restarting your app servers.
 - **Toxic:** A fault rule attached to a Toxiproxy listener at runtime (for example, `latency` to delay bytes by `2000 ms`, or `reset_peer` to abruptly reset connections).
 - **Listener toggle (`enabled: false`):** Switching a Toxiproxy listener off via `POST /proxies/<name>`. Toxiproxy stops listening on that port, so new TCP `SYN` packets are immediately rejected by the OS kernel.
@@ -64,8 +68,8 @@ Every technical term used in this lab, defined plainly before you need it:
 - **Retry policy:** Rules deciding whether a failed request should be tried again, how many times, how long to wait between tries (**backoff**), and what per-attempt **timeout** to use.
 - **Exponential backoff:** Doubling the wait time after each failed attempt (for example, `500 ms`, then `1000 ms`, then `2000 ms` — or `1.5 s`, `3 s`, `6 s`). Great for letting an overloaded server breathe; terrible when a node is permanently dead or consistently slower than your timeout.
 - **SLA (Service Level Agreement) / latency budget:** The maximum end-to-end wait time your caller or user experience allows before a request counts as failed or too slow.
-- **Idempotency:** A property of an operation where running it multiple times has the same final effect as running it once. `GET /ping` is naturally idempotent (safe to retry). Non-idempotent writes (like `POST /charge`) require idempotency keys before you enable automatic retries.
-- **Docker Compose & bridge network (`labnet`):** Docker Compose starts all 5 containers together on a private virtual network (`labnet`) where containers find each other by service name (`toxiproxy`, `node-1`, `node-2`, `node-3`).
+- **Idempotency:** A property where running an operation multiple times has the exact same final effect as running it once — like pressing an **elevator button** (safe to retry, e.g., read-only `GET /ping`) versus dropping coins into a **vending machine** (non-idempotent write, e.g., `POST /pay`, which charges you again unless protected by an **idempotency key** stored atomically on the server). *(Analogy limit: even idempotent reads consume server CPU and connections on retry, so you still need a capped retry budget.)*
+- **Docker Compose & bridge network (`labnet`):** Docker packages each program inside its own isolated Linux container; Docker Compose starts all 5 containers together from `docker-compose.yml` on a private virtual network (`labnet`) where containers find each other by service name (`toxiproxy`, `node-1`, `node-2`, `node-3`).
 
 ## The three failure models
 
@@ -87,6 +91,8 @@ Each failure produces a **different wire signature** on the client:
 | **Crash** | Dead process | `docker compose kill node-1` | `err=ECONNRESET` (`0/20`, fast) | A dead process never sends an "I crashed" notice; the proxy discovers it only when forwarding fails |
 | **Omission** | Alive | Toggle `node-2` proxy `enabled: false/true` every `600 ms` | `err=ECONNREFUSED` (`~10/20`, fast) | Half of requests look completely normal, masking intermittent packet/connection loss unless measured |
 | **Temporal** | Alive, slow | `POST /proxies/node-3/toxics` (`latency: 2000`) | `err=timeout` (`0/20`, `~1500 ms`) | Client cannot tell from silence alone whether `node-3` is dead, partitioned, or replying `500 ms` too late |
+
+*Quick memory hook:* **Omission** = messages **omitted/dropped** (flaky link); **Temporal** = **time/tempo** (the clock runs out before a slow reply arrives).
 
 ## Architecture, topology, and files
 
@@ -181,7 +187,7 @@ sequenceDiagram
     T--xC: TCP RST -> ECONNRESET (fast: ~3 ms local, ~50 ms Docker)
 ```
 
-**Why you see `ECONNRESET` instead of `ECONNREFUSED`:** From the client's viewpoint, the TCP handshake with `toxiproxy:30001` *succeeded*, and the connection was torn down *after* accepting. That is why a dead backend behind a healthy proxy/load balancer commonly looks like `ECONNRESET` (or `502 Bad Gateway` for an L7 HTTP proxy).
+**Why you see `ECONNRESET` instead of `ECONNREFUSED`:** Picture calling a hotel front desk (`toxiproxy:30001`) to reach Room 3000 (`node-1:3000`). The front desk *picks up your call* (TCP handshake succeeds), dials Room 3000, gets rejected, and then abruptly hangs up on you (`ECONNRESET`). By contrast, when the front desk itself locks its own door (`enabled: false` in Failure 2), you get `ECONNREFUSED` immediately on the opening `SYN`. Behind a healthy Layer-4 proxy, a dead backend surfaces as `ECONNRESET` (whereas an HTTP Layer-7 reverse proxy typically translates it to `502 Bad Gateway`).
 
 ### Failure 2: Omission (`node-2` listener toggled off/on)
 
@@ -224,7 +230,7 @@ sequenceDiagram
     N-->>T: 200 OK (arrives too late; client socket already closed)
 ```
 
-Notice the hidden danger of temporal failures in production: **the server still did the work** even though the client timed out! If the client blindly retries a slow server 3 times with the same short timeout, the server now processes 3× the load while the user still gets an error.
+Notice the hidden danger of temporal failures in production — like ordering a 2-minute latte when your train leaves in 1.5 minutes, walking out empty-handed, and leaving the barista to finish an unwanted drink: **the server still did the work** even though the client timed out! If the client blindly retries a slow server 3 times with the same short timeout, the server burns 3× the CPU while the user still gets an error. Worse, on a **non-idempotent write** (such as `POST /pay` finishing `500 ms` *after* the client's `1500 ms` timeout), retrying with a longer timeout *without* an idempotency key causes the database to record **duplicate orders or double charges**.
 
 ## Matching retry policies to failure causes
 
@@ -259,7 +265,7 @@ flowchart TD
 | **Retry with exponential backoff** | **Worse:** wastes `1.5 s` locally (`~10.6 s` with 1.5 s/3 s/6 s delays) on a dead node | Works (`83.3%`), unnecessarily slow (`552 ms` avg) | **Recovers (`100%`):** 3rd attempt lands after `600 ms` window reopens | **Worst waste (`~6.04 s`):** backoff cannot speed up a slow server |
 | **Retry with longer timeout** | Same fast reset if node is truly dead | Works (`91.7%`), longer timeout unnecessary | Same as fast retry if backoff is `0 ms` | **Best if SLA allows:** `100%` ok in `~3.52 s` (`1.5 s` + `2.0 s`) |
 
-**Key nuance discovered by testing:** The source lab models omission with a `600 ms` listener toggle (`enabled: false`), which looks like ~50% failure across a 20-round loop spaced every `250 ms`, **but** is actually a *correlated `600 ms` burst outage* rather than independent microsecond packet loss. Against random per-request drops (`reset_peer` `toxicity: 0.5`), **fast retry with no backoff** jumps success from `37.5%` to `91.7%` in `1.3 ms`. Against a `600 ms` blackout, fast retry exhausts all 3 attempts in `1.3 ms` inside the blackout, whereas backoff spanning past `600 ms` recovers `100%`. That reinforces the core lesson even more strongly: **match the policy to the actual failure mechanism**.
+**Key nuance discovered by testing (independent drops vs. burst blackouts):** Think of independent 50% random drops like flipping a fair coin up to 3 times to land at least one Heads: the chance of failing all 3 tries drops to `0.5³ = 12.5%`, lifting success from `50%` to **`87.5%`** (measured **`91.7%`** in `1.3 ms` against `reset_peer` `toxicity: 0.5`). By contrast, the lab's `600 ms` listener toggle (`enabled: false`) is a *correlated `600 ms` burst outage* — all 3 instant retries finish in `1.3 ms` while the port is still closed (**`0%`** success), whereas backoff spanning past `600 ms` (`500 ms + 1000 ms`) lands after the port reopens and recovers **`100%`**. That reinforces the core lesson: **match the retry policy to the actual failure mechanism**.
 
 ## Setup, run, and verification commands
 
@@ -401,7 +407,7 @@ Tracing one round of `client.js` through the real files:
 ## Verification summary and limitations
 
 - **Verified locally (November 28, 2026, Windows, Node.js v24.19.0):** All **7/7** tests in `node verify.js` passed against real `server.js` and `client.js` processes and a local Toxiproxy-API-compatible TCP proxy, including Baseline, Crash, Omission, Temporal, recovery resets, duplicate-toxic `409`, unreachable-proxy negative check, and all 5 retry policies. Full numbers are recorded in [FAILURE_LOG.md](FAILURE_LOG.md) and [verification.md](verification.md).
-- **Remaining limitation:** Live Docker Compose + `ghcr.io/shopify/toxiproxy:2.9.0` has not yet been executed on this host because Docker Engine is not installed. Local loopback RTTs (`1–6 ms`) are lower than Docker bridge latencies (`~50 ms` on crash), though wire error codes, timeout behavior, and retry-policy trade-offs are directly verified.
+- **Remaining limitation (component verification vs. full-stack integration):** Live Docker Compose + `ghcr.io/shopify/toxiproxy:2.9.0` has not yet been executed on this host because Docker Engine is not installed. Passing `7/7` locally verifies the real `server.js`/`client.js` logic and TCP failure mechanics (like tasting a cake in the kitchen), **not** the full containerized stack (actually running the delivery truck). Concrete container-layer risks that remain unverified until `docker compose up -d --build && node verify.js --live` runs on a Docker host include volume mount paths, `client` startup timing against `toxiproxy` (`depends_on` uses `service_started` rather than a proxy healthcheck), Alpine `wget` healthchecks, and container bridge DNS latency (`~50 ms` crash RTT in Docker vs. `1–6 ms` on local loopback).
 
 ## Key takeaways
 
@@ -423,3 +429,11 @@ For each dependency, decide:
 - Which failure model is happening, and what confirms it in the logs?
 - Which retry policy (timeout, max attempts, backoff) fits within the `2500 ms` checkout SLA — and which policy would make the incident worse?
 - Where do you need **idempotency** or a **circuit breaker** before enabling retries?
+
+### Transferable design decisions (checkout reference)
+
+| Dependency | Failure model | Policy that fits the `2500 ms` SLA | Guardrail & why |
+| --- | --- | --- | --- |
+| **Inventory (`GET /stock`)** | **Crash** (`100%` fast `ECONNRESET` in `15 ms`) | **No retry** — fail fast instead of wasting latency on crashed pods | Add a **circuit breaker** to stop probing dead pods until rollback/recovery; read-only `GET` needs no idempotency key |
+| **Shipping (`GET /rates`)** | **Omission** (random `~30%` `ECONNREFUSED` in `5 ms`) | **Fast retry, no backoff** (capped at 3 tries) — lifts success from `70%` to `97.3%` (`1 - 0.3³`) in `< 15 ms` | Read-only `GET` is naturally idempotent; cap attempts so a prolonged switch outage cannot spin endlessly |
+| **Fraud (`POST /score`)** | **Temporal** (alive, consistently `1400 ms` > `1000 ms` timeout) | **Longer timeout** (`1800–2000 ms`, finishing in `1400 ms` inside the `2500 ms` SLA) — or fail fast if SLA is tighter | **Requires an atomic idempotency key** before enabling retries: `POST /score` writes a record, so retrying after a `1000 ms` timeout risks creating duplicate fraud records when Attempt 1 finishes `400 ms` late |
